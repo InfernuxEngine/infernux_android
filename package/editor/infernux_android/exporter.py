@@ -38,12 +38,8 @@ from infernux.engine.build import (
 )
 from .native_payload import inspect_native_payload, stage_native_payload
 
-from .doctor import (
-    ANDROID_BUILD_TOOLS,
-    ANDROID_GRADLE_PLUGIN,
-    ANDROID_NDK,
-    inspect_android_toolchain,
-)
+from .doctor import inspect_android_toolchain
+from .host_toolchain import ANDROID_MINIMUM_API as _ANDROID_MINIMUM_API, gradle_parameters
 from .runtime_manifest import validate_runtime_manifest
 
 
@@ -72,7 +68,6 @@ _ANDROID_CAPABILITIES = PlatformCapabilities(
 )
 
 _ANDROID_PYTHON_SERIES = "3.13"
-_ANDROID_MINIMUM_API = 26
 _ANDROID_STDLIB_IGNORES = (
     "__pycache__",
     "*.pyc",
@@ -517,7 +512,7 @@ class AndroidPlatformExporter(PlatformExporter):
         request.report("compile", 0, 1, f"Running Gradle {task}", abi=abi)
         return_code, gradle_logs = _run_command(
             request,
-            [str(gradle), "-p", str(staging), "--console=plain", *tasks],
+            [str(gradle), "--offline", "-p", str(staging), "--console=plain", *tasks],
             staging,
             _android_gradle_environment(
                 request,
@@ -847,18 +842,13 @@ def _configure_project(
 ) -> None:
     application_id = _android_application_id(game_name)
     replacements = {
-        "@ANDROID_ABI@": abi,
-        "@ANDROID_MINIMUM_API@": str(_ANDROID_MINIMUM_API),
-        "@ANDROID_BUILD_TOOLS_VERSION@": ANDROID_BUILD_TOOLS,
-        "@ANDROID_NDK_VERSION@": ANDROID_NDK,
-        "@ANDROID_GRADLE_PLUGIN_VERSION@": ANDROID_GRADLE_PLUGIN,
+        **gradle_parameters(abi, application_id),
         "@ANDROID_PYTHON_VERSION@": python_version,
         "@ANDROID_ORIENTATIONS@": sdl_orientations,
         "@ANDROID_SCREEN_ORIENTATION@": android_orientation,
         "@ANDROID_RESOLUTION_SCALING@": resolution_scaling,
         "@ANDROID_TARGET_DPI@": str(target_dpi),
         "@ANDROID_APP_NAME@": xml_escape(game_name, {'"': "&quot;", "'": "&apos;"}),
-        "@ANDROID_APPLICATION_ID@": application_id,
     }
     for path in project_root.rglob("*.in"):
         payload = path.read_text(encoding="utf-8")

@@ -16,6 +16,8 @@
 
 ## 维护
 
+在 Hub 安装一次 Android 支持，工具包就会同时提供 Gradle 和构建 APK/AAB 的依赖。导出时 Gradle 使用离线模式，手机只运行导出的应用。发布工具包时，`external/gradle/prepare.py` 用插件自己的 Gradle 模板准备对应宿主的依赖。
+
 在引擎仓库使用 `scripts/release/build_platform_plugins.py` 构建或打包此平台。引擎 CI 使用同一源码提交生成四个平台插件，统一核对版本与摘要，全部成功后才能发布引擎。平台仓库自身的 CI 负责源码与打包检查。`package.py`、`release.py` 保留为独立开发检查工具。
 
 安装包只包含 `package/` 和编译后的平台载荷。测试、CMake、CI、构建工具和缓存不会进入安装包。具体环境变量与批处理命令见引擎的[平台 Player 发布说明](https://github.com/ChenlizheMe/Infernux/blob/main/docs/learn/platform-player-releases.md)。

@@ -7,9 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pybind11
-
-
 ENGINE_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ENGINE_ROOT / "packaging"))
 from android_support import ANDROID_CMAKE, ANDROID_NDK, ANDROID_PYTHON_SERIES
@@ -35,7 +32,6 @@ def main() -> None:
         f"-DANDROID_ABI={args.abi}", "-DANDROID_PLATFORM=android-26",
         "-DCMAKE_BUILD_TYPE=Release", f"-DPython3_EXECUTABLE={sys.executable}",
         f"-DINFERNUX_HOST_PYTHON_EXECUTABLE={sys.executable}",
-        f"-Dpybind11_DIR={pybind11.get_cmake_dir()}",
         "-DINFERNUX_USE_TARGET_PYTHON=ON",
         f"-DINFERNUX_TARGET_PYTHON_INCLUDE_DIR={prefix / 'include' / ('python' + ANDROID_PYTHON_SERIES)}",
         f"-DINFERNUX_TARGET_PYTHON_LIBRARY={prefix / 'lib' / ('libpython' + ANDROID_PYTHON_SERIES + '.so')}",
