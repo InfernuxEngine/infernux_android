@@ -54,7 +54,7 @@ endif()
 
 list(JOIN _android_player_manifest_entries ", " _android_player_manifest_libraries)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/android-player-$<CONFIG>.json"
-    CONTENT "{\n  \"engine_version\": \"${INFERNUX_PACKAGE_VERSION}\",\n  \"engine_release\": \"${INFERNUX_ENGINE_RELEASE}\",\n  \"engine_source_revision\": \"${INFERNUX_SOURCE_REVISION}\",\n  \"platform\": \"android\",\n  \"abi\": \"${ANDROID_ABI}\",\n  \"python_abi\": \"cp313\",\n  \"minimum_api\": 26,\n  \"configuration\": \"$<CONFIG>\",\n  \"native_libraries\": [${_android_player_manifest_libraries}]\n}\n")
+    CONTENT "{\n  \"engine_version\": \"${INFERNUX_PACKAGE_VERSION}\",\n  \"engine_release\": \"${INFERNUX_ENGINE_RELEASE}\",\n  \"engine_source_revision\": \"${INFERNUX_SOURCE_REVISION}\",\n  \"shader_author_contract\": \"$<TARGET_PROPERTY:InfernuxShaderCompiler,INFERNUX_SHADER_AUTHOR_CONTRACT>\",\n  \"platform\": \"android\",\n  \"abi\": \"${ANDROID_ABI}\",\n  \"python_abi\": \"cp313\",\n  \"minimum_api\": 26,\n  \"configuration\": \"$<CONFIG>\",\n  \"native_libraries\": [${_android_player_manifest_libraries}]\n}\n")
 add_custom_target(prebuild_android_player
     COMMAND "${CMAKE_COMMAND}"
         "-DPLAYER_FILES=$<JOIN:${_android_player_files},|>"

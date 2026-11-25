@@ -18,6 +18,7 @@ NATIVE_LIBRARIES = (
 
 
 def inspect_native_payload(root: Path, *, abi: str) -> dict[str, object]:
+    from infernux.lib import _Infernux
     from infernux.version import ENGINE_RELEASE, ENGINE_VERSION
 
     manifest = json.loads((root / abi / "Player.inxmanifest").read_text(encoding="utf-8"))
@@ -28,6 +29,8 @@ def inspect_native_payload(root: Path, *, abi: str) -> dict[str, object]:
         expected["engine_source_revision"] = PLAYER_SOURCE_REVISION
     if not isinstance(manifest, dict) or any(manifest.get(k) != v for k, v in expected.items()):
         raise ValueError("Android Player payload does not match this engine/ABI")
+    if manifest.get("shader_author_contract") != _Infernux._shader_author_contract():
+        raise ValueError("Android Player's Slang shader contract does not match the Cook compiler")
     if manifest.get("configuration") not in {"Release", "RelWithDebInfo"}:
         raise ValueError("Android Player payload must be an optimized native build")
     declared = manifest.get("native_libraries")

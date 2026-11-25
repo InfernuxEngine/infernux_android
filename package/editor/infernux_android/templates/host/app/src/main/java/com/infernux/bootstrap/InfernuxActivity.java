@@ -27,6 +27,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
@@ -39,6 +41,7 @@ public final class InfernuxActivity extends SDLActivity {
     private static final String PLAYER_CONTENT_ID = "infernux-content.id";
     private static final String PLAYER_DATA_ROOT = "infernux-data-root.txt";
     private static final String USER_DATA_ROOT = "user-data";
+    private FutureTask<Void> preparedAssets;
     private int lastPublishedKeyboardInset = Integer.MIN_VALUE;
 
     private static native void nativeWaitForPresentationSuspended();
@@ -68,14 +71,10 @@ public final class InfernuxActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        File playerData;
         try {
-            File pythonHome = prepareVersionedAssets(
-                    PYTHON_ASSET_ROOT,
-                    PYTHON_RUNTIME_ID);
-            File playerAssets = prepareVersionedAssets(
-                    PLAYER_ASSET_ROOT,
-                    PLAYER_CONTENT_ID);
-            File playerData = resolvePlayerDataRoot(playerAssets);
+            File pythonHome = new File(getFilesDir(), PYTHON_ASSET_ROOT);
+            playerData = packagedPlayerDataPath();
             File persistentData = new File(getFilesDir(), USER_DATA_ROOT);
             File looseFiles = new File(persistentData, "loose");
             if (!looseFiles.isDirectory() && !looseFiles.mkdirs()) {
@@ -113,8 +112,13 @@ public final class InfernuxActivity extends SDLActivity {
             configurePlayerDisplay();
             Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
         } catch (IOException | ErrnoException | PackageManager.NameNotFoundException exception) {
-            throw new IllegalStateException("Failed to prepare embedded Python", exception);
+            throw new IllegalStateException("Failed to configure Android Player startup", exception);
         }
+        preparedAssets = new FutureTask<>(() -> {
+            installPlayerAssets(playerData);
+            return null;
+        });
+        new Thread(preparedAssets, "InfernuxAssetInstall").start();
         super.onCreate(savedInstanceState);
         applyImmersiveGameMode();
         installWindowInsetsBridge();
@@ -127,23 +131,41 @@ public final class InfernuxActivity extends SDLActivity {
         }
     }
 
-    private static File resolvePlayerDataRoot(File playerAssets) throws IOException {
-        File descriptor = new File(playerAssets, PLAYER_DATA_ROOT);
-        if (!descriptor.isFile()) {
-            throw new IOException("Android Player data-root descriptor is missing");
+    private void installPlayerAssets(File playerData) throws IOException {
+        // An Activity recreated in the same process shares these installation paths.
+        synchronized (InfernuxActivity.class) {
+            prepareVersionedAssets(PYTHON_ASSET_ROOT, PYTHON_RUNTIME_ID);
+            prepareVersionedAssets(PLAYER_ASSET_ROOT, PLAYER_CONTENT_ID);
+            if (!playerData.isDirectory()
+                    || !new File(playerData, "Player.inxmanifest").isFile()) {
+                throw new IOException("Android Player cooked Data directory is incomplete");
+            }
         }
-        String directoryName = readUtf8(new FileInputStream(descriptor));
+    }
+
+    @Override
+    protected void main() {
+        // SDL owns this thread. Wait for publication here while Android creates the surface.
+        try {
+            preparedAssets.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (ExecutionException exception) {
+            throw new IllegalStateException(
+                    "Failed to install Android Player assets", exception.getCause());
+        }
+        super.main();
+    }
+
+    private File packagedPlayerDataPath() throws IOException {
+        String directoryName = readUtf8(getAssets().open(PLAYER_ASSET_ROOT + "/" + PLAYER_DATA_ROOT));
         if (!directoryName.endsWith("_Data")
                 || directoryName.contains("/")
                 || directoryName.contains("\\")) {
             throw new IOException("Android Player data-root descriptor is invalid");
         }
-        File playerData = new File(playerAssets, directoryName);
-        if (!playerData.isDirectory()
-                || !new File(playerData, "Player.inxmanifest").isFile()) {
-            throw new IOException("Android Player cooked Data directory is incomplete");
-        }
-        return playerData;
+        return new File(new File(getFilesDir(), PLAYER_ASSET_ROOT), directoryName);
     }
 
     private void configurePlayerDisplay()
