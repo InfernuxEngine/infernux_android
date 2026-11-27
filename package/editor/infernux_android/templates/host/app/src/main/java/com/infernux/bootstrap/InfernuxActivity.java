@@ -9,12 +9,15 @@ import android.os.Build;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
@@ -43,17 +46,55 @@ public final class InfernuxActivity extends SDLActivity {
     private static final String USER_DATA_ROOT = "user-data";
     private FutureTask<Void> preparedAssets;
     private int lastPublishedKeyboardInset = Integer.MIN_VALUE;
+    private volatile float preferredSurfaceFrameRate = 120.0f;
 
     private static native void nativeWaitForPresentationSuspended();
 
     @Override
     protected SDLSurface createSDLSurface(Context context) {
-        return new InfernuxSurface(context);
+        return new InfernuxSurface(context, this);
     }
 
     private static final class InfernuxSurface extends SDLSurface {
-        InfernuxSurface(Context context) {
+        private final InfernuxActivity owner;
+
+        InfernuxSurface(Context context, InfernuxActivity owner) {
             super(context);
+            this.owner = owner;
+        }
+
+        private void applyFrameRate(SurfaceHolder holder) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || holder == null) {
+                return;
+            }
+            Surface surface = holder.getSurface();
+            float targetFps = owner.preferredSurfaceFrameRate;
+            if (surface != null && surface.isValid() && targetFps > 0.0f) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    surface.setFrameRate(
+                            targetFps,
+                            Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                            Surface.CHANGE_FRAME_RATE_ALWAYS);
+                } else {
+                    surface.setFrameRate(
+                            targetFps,
+                            Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                }
+            }
+        }
+
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            applyFrameRate(holder);
+            super.surfaceCreated(holder);
+            applyFrameRate(holder);
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            applyFrameRate(holder);
+            super.surfaceChanged(holder, format, width, height);
+            applyFrameRate(holder);
         }
 
         @Override
@@ -101,8 +142,27 @@ public final class InfernuxActivity extends SDLActivity {
                     "_INFERNUX_PLAYER_INSTALL_ROOT",
                     looseFiles.getAbsolutePath(),
                     true);
+            String presentMode = "mailbox";
+            if (getIntent() != null) {
+                String requestedPresentMode = getIntent().getStringExtra("infernux.present_mode");
+                if (requestedPresentMode != null && !requestedPresentMode.trim().isEmpty()) {
+                    presentMode = requestedPresentMode.trim();
+                }
+                String requestedShadowRes = getIntent().getStringExtra("infernux.shadow_resolution");
+                if (requestedShadowRes != null && !requestedShadowRes.trim().isEmpty()) {
+                    Os.setenv("INFERNUX_MOBILE_MAX_SHADOW_RESOLUTION", requestedShadowRes.trim(), true);
+                }
+                String requestedGiQuality = getIntent().getStringExtra("infernux.gi_quality");
+                if (requestedGiQuality != null && !requestedGiQuality.trim().isEmpty()) {
+                    Os.setenv("_INFERNUX_BENCH_GI_QUALITY", requestedGiQuality.trim(), true);
+                }
+                String requestedGpuTiming = getIntent().getStringExtra("infernux.gpu_timing");
+                if (requestedGpuTiming != null && !requestedGpuTiming.trim().isEmpty()) {
+                    Os.setenv("_INFERNUX_BENCH_GPU_TIMING", requestedGpuTiming.trim(), true);
+                }
+            }
             Os.setenv("INFERNUX_RENDER_PROFILE", "mobile", true);
-            Os.setenv("INFERNUX_PRESENT_MODE", "fifo", true);
+            Os.setenv("INFERNUX_PRESENT_MODE", presentMode, true);
             Os.setenv("INFERNUX_MAX_FRAMES_IN_FLIGHT", "2", true);
             if (getIntent() != null
                     && getIntent().getBooleanExtra("infernux.profile_frames", false)) {
@@ -110,6 +170,12 @@ public final class InfernuxActivity extends SDLActivity {
                 Log.i(LOG_TAG, "INFERNUX_ANDROID_FRAME_PROFILE enabled by launch intent");
             }
             configurePlayerDisplay();
+            if (getIntent() != null) {
+                String requestedScale = getIntent().getStringExtra("infernux.render_scale");
+                if (requestedScale != null && !requestedScale.trim().isEmpty()) {
+                    Os.setenv("INFERNUX_PLAYER_RENDER_SCALE", requestedScale.trim(), true);
+                }
+            }
             Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
         } catch (IOException | ErrnoException | PackageManager.NameNotFoundException exception) {
             throw new IllegalStateException("Failed to configure Android Player startup", exception);
@@ -120,6 +186,7 @@ public final class InfernuxActivity extends SDLActivity {
         });
         new Thread(preparedAssets, "InfernuxAssetInstall").start();
         super.onCreate(savedInstanceState);
+        applyPreferredDisplayRefreshRate();
         applyImmersiveGameMode();
         installWindowInsetsBridge();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -203,6 +270,7 @@ public final class InfernuxActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyPreferredDisplayRefreshRate();
         applyImmersiveGameMode();
     }
 
@@ -210,7 +278,47 @@ public final class InfernuxActivity extends SDLActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            applyPreferredDisplayRefreshRate();
             applyImmersiveGameMode();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyPreferredDisplayRefreshRate() {
+        Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? getDisplay()
+                : getWindowManager().getDefaultDisplay();
+        if (display == null) {
+            return;
+        }
+        Display.Mode currentMode = display.getMode();
+        Display.Mode[] supportedModes = display.getSupportedModes();
+        Display.Mode bestMode = currentMode;
+        if (currentMode != null && supportedModes != null) {
+            int width = currentMode.getPhysicalWidth();
+            int height = currentMode.getPhysicalHeight();
+            for (Display.Mode candidate : supportedModes) {
+                if (candidate.getPhysicalWidth() == width
+                        && candidate.getPhysicalHeight() == height
+                        && candidate.getRefreshRate() > bestMode.getRefreshRate()) {
+                    bestMode = candidate;
+                }
+            }
+        }
+        if (bestMode != null) {
+            preferredSurfaceFrameRate = Math.max(60.0f, bestMode.getRefreshRate());
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            if (attributes.preferredDisplayModeId != bestMode.getModeId()
+                    || Math.abs(attributes.preferredRefreshRate - bestMode.getRefreshRate()) > 0.01f) {
+                attributes.preferredDisplayModeId = bestMode.getModeId();
+                attributes.preferredRefreshRate = bestMode.getRefreshRate();
+                getWindow().setAttributes(attributes);
+                Log.i(
+                        LOG_TAG,
+                        "INFERNUX_ANDROID_DISPLAY_MODE id=" + bestMode.getModeId()
+                                + " size=" + bestMode.getPhysicalWidth() + "x" + bestMode.getPhysicalHeight()
+                                + " fps=" + String.format(Locale.ROOT, "%.2f", bestMode.getRefreshRate()));
+            }
         }
     }
 
