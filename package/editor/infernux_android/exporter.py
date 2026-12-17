@@ -437,7 +437,7 @@ class AndroidPlatformExporter(PlatformExporter):
         try:
             _stage_engine_python_package(request, staging, engine_package)
             game_name, sdl_orientations, android_orientation = (
-                _cook_player_content(request, staging, engine_package, abi)
+                _cook_player_content(request, staging, engine_package, compatible, abi)
             )
             resolution_scaling, target_dpi = _android_resolution_contract(request)
         except (OSError, RuntimeError, ValueError) as error:
@@ -910,6 +910,7 @@ def _stage_engine_python_package(
             "*.lib",
             "*.exp",
             "*.obj",
+            "InxPhyGpu.bin",
             "_runtime_modules",
             "_runtime_packs",
             "official_packages",
@@ -1007,6 +1008,7 @@ def _cook_player_content(
     request: BuildRequest,
     staging: Path,
     engine_package: Path,
+    player_payload: Path,
     abi: str,
 ) -> tuple[str, str, str]:
     """Run the shared GUID-based Player cook and stage its native package."""
@@ -1031,6 +1033,7 @@ def _cook_player_content(
         cooked = cook_platform_content(
             request,
             cook_root,
+            player_runtime_root=player_payload / abi,
             platform_host={
                 "identity": "android-sdl-python-player-host",
                 "entry_point": f"{application_id}/com.infernux.bootstrap.InfernuxActivity",

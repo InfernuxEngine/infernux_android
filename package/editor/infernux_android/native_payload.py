@@ -12,7 +12,7 @@ NATIVE_LIBRARIES = (
     "libInfernuxAssetRuntime.so", "libInfernuxParticleRuntime.so",
     "libInfernuxRenderCore.so", "libInfernuxRendererRuntime.so",
     "libInfernuxShaderCompiler.so", "libInfernuxVulkanBackend.so",
-    "libInfernuxVulkanLoader.so", "libassimp.so", "libJolt.so",
+    "libInfernuxVulkanLoader.so", "libJolt.so",
     "libslang-compiler.so",
 )
 
