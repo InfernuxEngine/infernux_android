@@ -16,13 +16,10 @@ from infernux.engine.build import (
 from infernux.plugins.platform_support import android_support_root
 
 
-ANDROID_API = 36
-ANDROID_BUILD_TOOLS = "36.0.0"
-ANDROID_CMAKE = "3.30.5"
-ANDROID_NDK = "29.0.14206865"
-ANDROID_JDK_MAJOR = 17
-ANDROID_GRADLE_PLUGIN = "8.10.1"
-GRADLE_VERSION = "8.12"
+from .host_toolchain import (
+    ANDROID_API, ANDROID_BUILD_TOOLS, ANDROID_CMAKE, ANDROID_GRADLE_PLUGIN,
+    ANDROID_JDK_MAJOR, ANDROID_NDK, GRADLE_VERSION,
+)
 
 
 def inspect_android_toolchain(

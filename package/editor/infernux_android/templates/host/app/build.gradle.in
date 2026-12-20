@@ -61,6 +61,9 @@ android {
     }
 
     androidResources {
+        // InxPack already chooses the codec for each entry. Store the container
+        // in the APK so installing Player assets does not inflate it again.
+        noCompress.addAll(["inxpkg", "inxcat", "inxmod", "inxrt", "inm"])
         // AAPT's default contains <dir>_*, which silently removes Python
         // packages such as numpy/_core and numpy/_utils from assets.
         ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"

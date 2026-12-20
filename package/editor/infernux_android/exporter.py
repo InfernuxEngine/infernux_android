@@ -38,12 +38,8 @@ from infernux.engine.build import (
 )
 from .native_payload import inspect_native_payload, stage_native_payload
 
-from .doctor import (
-    ANDROID_BUILD_TOOLS,
-    ANDROID_GRADLE_PLUGIN,
-    ANDROID_NDK,
-    inspect_android_toolchain,
-)
+from .doctor import inspect_android_toolchain
+from .host_toolchain import ANDROID_MINIMUM_API as _ANDROID_MINIMUM_API, gradle_parameters
 from .runtime_manifest import validate_runtime_manifest
 
 
@@ -72,7 +68,6 @@ _ANDROID_CAPABILITIES = PlatformCapabilities(
 )
 
 _ANDROID_PYTHON_SERIES = "3.13"
-_ANDROID_MINIMUM_API = 26
 _ANDROID_STDLIB_IGNORES = (
     "__pycache__",
     "*.pyc",
@@ -441,9 +436,8 @@ class AndroidPlatformExporter(PlatformExporter):
             )
         try:
             _stage_engine_python_package(request, staging, engine_package)
-            _finalize_python_runtime_identity(staging)
             game_name, sdl_orientations, android_orientation = (
-                _cook_player_content(request, staging, engine_package, abi)
+                _cook_player_content(request, staging, engine_package, compatible, abi)
             )
             resolution_scaling, target_dpi = _android_resolution_contract(request)
         except (OSError, RuntimeError, ValueError) as error:
@@ -504,6 +498,7 @@ class AndroidPlatformExporter(PlatformExporter):
         request.report("prepare", 1, 1, "Android SDL host project ready")
 
         stage_native_payload(Path(str(details["player_payload"])), staging, abi=abi)
+        _finalize_python_runtime_identity(staging)
         request.report("native", 1, 1, f"Precompiled Android runtime staged ({abi})")
 
         gradle = Path(str(details["gradle"]))
@@ -517,7 +512,7 @@ class AndroidPlatformExporter(PlatformExporter):
         request.report("compile", 0, 1, f"Running Gradle {task}", abi=abi)
         return_code, gradle_logs = _run_command(
             request,
-            [str(gradle), "-p", str(staging), "--console=plain", *tasks],
+            [str(gradle), "--offline", "-p", str(staging), "--console=plain", *tasks],
             staging,
             _android_gradle_environment(
                 request,
@@ -847,18 +842,13 @@ def _configure_project(
 ) -> None:
     application_id = _android_application_id(game_name)
     replacements = {
-        "@ANDROID_ABI@": abi,
-        "@ANDROID_MINIMUM_API@": str(_ANDROID_MINIMUM_API),
-        "@ANDROID_BUILD_TOOLS_VERSION@": ANDROID_BUILD_TOOLS,
-        "@ANDROID_NDK_VERSION@": ANDROID_NDK,
-        "@ANDROID_GRADLE_PLUGIN_VERSION@": ANDROID_GRADLE_PLUGIN,
+        **gradle_parameters(abi, application_id),
         "@ANDROID_PYTHON_VERSION@": python_version,
         "@ANDROID_ORIENTATIONS@": sdl_orientations,
         "@ANDROID_SCREEN_ORIENTATION@": android_orientation,
         "@ANDROID_RESOLUTION_SCALING@": resolution_scaling,
         "@ANDROID_TARGET_DPI@": str(target_dpi),
         "@ANDROID_APP_NAME@": xml_escape(game_name, {'"': "&quot;", "'": "&apos;"}),
-        "@ANDROID_APPLICATION_ID@": application_id,
     }
     for path in project_root.rglob("*.in"):
         payload = path.read_text(encoding="utf-8")
@@ -920,6 +910,7 @@ def _stage_engine_python_package(
             "*.lib",
             "*.exp",
             "*.obj",
+            "InxPhyGpu.bin",
             "_runtime_modules",
             "_runtime_packs",
             "official_packages",
@@ -1017,6 +1008,7 @@ def _cook_player_content(
     request: BuildRequest,
     staging: Path,
     engine_package: Path,
+    player_payload: Path,
     abi: str,
 ) -> tuple[str, str, str]:
     """Run the shared GUID-based Player cook and stage its native package."""
@@ -1041,6 +1033,7 @@ def _cook_player_content(
         cooked = cook_platform_content(
             request,
             cook_root,
+            player_runtime_root=player_payload / abi,
             platform_host={
                 "identity": "android-sdl-python-player-host",
                 "entry_point": f"{application_id}/com.infernux.bootstrap.InfernuxActivity",
